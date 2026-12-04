@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Trace AR</title>
+<style>
+:root{--bg:#000;--panel:#15171c;--line:#2a2e37;--ink:#e8eaee;--mute:#8a909c;--acc:#4ade80}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage{position:fixed;inset:0;touch-action:none;overflow:hidden;background:transparent}
+#img{position:absolute;left:0;top:0;transform-origin:0 0;display:none;will-change:transform}
+#sgrid{position:absolute;inset:0;pointer-events:none;display:none}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;color:var(--mute)}
+#empty h1{margin:0;color:var(--ink);font-size:22px;font-weight:600}
+#empty p{margin:0;max-width:420px}
+.btn{background:#222630;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+.btn:hover{background:#2b303c}.btn.on{background:var(--acc);color:#04210f;border-color:var(--acc);font-weight:600}
+.btn.big{background:var(--acc);color:#04210f;border-color:var(--acc);font-weight:600;padding:12px 20px;font-size:15px}
+#panel{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(760px,calc(100% - 16px));max-height:38vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;display:none;box-shadow:0 8px 30px #000a}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.row:last-child{margin-bottom:0}
+.seg{display:inline-flex}.seg .btn{border-radius:0;margin-left:-1px}.seg .btn:first-child{border-radius:8px 0 0 8px;margin-left:0}.seg .btn:last-child{border-radius:0 8px 8px 0}
+.sl{display:flex;align-items:center;gap:8px;flex:1 1 210px;min-width:0}
+.sl label{width:84px;color:var(--mute);font-size:12px;flex:none}
+.sl input[type=range]{flex:1;min-width:0;accent-color:var(--acc)}
+.sl output{width:38px;text-align:right;color:var(--mute);font-size:12px;flex:none}
+select{background:#222630;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px}
+#tab{position:fixed;right:10px;top:10px;display:none;opacity:.35}
+#tab:hover{opacity:1}
+.handle{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #ff5d5d;background:#ff5d5d33;touch-action:none;display:none;z-index:5}
+#hint{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--mute);font-size:12px;display:none;pointer-events:none}
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<div id="stage">
+  <canvas id="img"></canvas>
+  <canvas id="sgrid"></canvas>
+  <div class="handle" data-i="0"></div><div class="handle" data-i="1"></div>
+  <div class="handle" data-i="2"></div><div class="handle" data-i="3"></div>
+  <div id="empty">
+    <h1>Trace AR</h1>
+    <p>Prop your phone or iPad above your canvas, start the camera, then upload a photo. Its lines float over the live view of your canvas so you can trace them.</p>
+    <button class="btn big" id="camb">Start camera</button>
+    <button class="btn big" id="pick">Choose a photo</button>
+    <p style="font-size:12px">or drop an image anywhere on this page</p>
+  </div>
+</div>
+<div id="hint"></div>
+<button class="btn" id="tab">Controls</button>
+
+<div id="panel">
+  <div class="row">
+    <button class="btn" id="pick2">New photo</button>
+    <button class="btn" id="camb2">Camera</button>
+    <div class="seg" id="modes">
+      <button class="btn" data-m="photo">Photo</button>
+      <button class="btn" data-m="lines">Lines</button>
+      <button class="btn on" data-m="both">Both</button>
+    </div>
+    <button class="btn" id="flip">Flip ↔</button>
+    <button class="btn" id="lock">Lock</button>
+    <button class="btn" id="keyst">Square up corners</button>
+    <button class="btn" id="fit">Reset</button>
+  </div>
+  <div class="row">
+    <div class="sl"><label>Size</label><input type="range" id="scale" min="5" max="400" value="100"><output></output></div>
+    <div class="sl"><label>Rotate</label><input type="range" id="rot" min="-180" max="180" value="0"><output></output></div>
+  </div>
+  <div class="row">
+    <div class="sl"><label>Brightness</label><input type="range" id="bri" min="20" max="250" value="100"><output></output></div>
+    <div class="sl"><label>Contrast</label><input type="range" id="con" min="20" max="300" value="100"><output></output></div>
+    <div class="sl"><label>Opacity</label><input type="range" id="opa" min="5" max="100" value="60"><output></output></div>
+  </div>
+  <div class="row">
+    <div class="sl"><label>Line detail</label><input type="range" id="thr" min="2" max="80" value="22"><output></output></div>
+    <div class="sl"><label>Line weight</label><input type="range" id="thk" min="1" max="4" value="1"><output></output></div>
+    <select id="lcol"><option value="#ffffff">White lines</option><option value="#ffe14a">Yellow lines</option><option value="#4ade80">Green lines</option><option value="#4dd2ff">Cyan lines</option><option value="#ff6b6b">Red lines</option></select>
+  </div>
+  <div class="row">
+    <div class="sl"><label>Photo grid</label><input type="range" id="igrid" min="0" max="12" value="0"><output></output></div>
+    <div class="sl"><label>Screen grid</label><input type="range" id="sg" min="0" max="12" value="0"><output></output></div>
+    <button class="btn" id="fs">Fullscreen</button>
+    <button class="btn" id="hide">Hide controls</button>
+  </div>
+  <div style="color:var(--mute);font-size:12px">Drag to move · pinch or mouse wheel to resize · two fingers also rotate. "Photo grid" moves with the image (for grid-method drawing); "Screen grid" stays fixed.</div>
+</div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const stage=$('#stage'),cv=$('#img'),ctx=cv.getContext('2d'),sgrid=$('#sgrid'),panel=$('#panel'),tab=$('#tab'),hint=$('#hint');
+const handles=[...document.querySelectorAll('.handle')];
+const S={img:null,edges:null,w:0,h:0,mode:'both',tx:0,ty:0,scale:1,rot:0,flip:false,lock:false,kst:false,
+  k:[{x:0,y:0},{x:0,y:0},{x:0,y:0},{x:0,y:0}],bri:100,con:100,opa:70,thr:22,thk:1,lcol:'#ffffff',igrid:0,sg:0,baseFit:1};
+
+function say(t){hint.textContent=t;hint.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>hint.style.display='none',2200)}
+
+/* ---------- loading ---------- */
+function load(file){
+  if(!file||!file.type.startsWith('image/'))return;
+  const url=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{
+    const max=1600,r=Math.min(1,max/Math.max(im.width,im.height));
+    const c=document.createElement('canvas');c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    S.img=c;S.w=c.width;S.h=c.height;cv.width=S.w;cv.height=S.h;
+    URL.revokeObjectURL(url);
+    $('#empty').style.display='none';cv.style.display='block';panel.style.display='block';
+    computeEdges();resetView();say('Photo loaded');
+  };
+  im.onerror=()=>say('Could not read that image');
+  im.src=url;
+}
+$('#pick').onclick=$('#pick2').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+
+/* ---------- edge detection ---------- */
+function computeEdges(){
+  if(!S.img)return;
+  const w=S.w,h=S.h,d=S.img.getContext('2d').getImageData(0,0,w,h).data;
+  const g=new Float32Array(w*h);
+  for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];
+  const b=new Float32Array(w*h);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;
+    b[i]=(g[i-w-1]+2*g[i-w]+g[i-w+1]+2*g[i-1]+4*g[i]+2*g[i+1]+g[i+w-1]+2*g[i+w]+g[i+w+1])/16}
+  const m=new Float32Array(w*h);
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;
+    const gx=-b[i-w-1]+b[i-w+1]-2*b[i-1]+2*b[i+1]-b[i+w-1]+b[i+w+1];
+    const gy=-b[i-w-1]-2*b[i-w]-b[i-w+1]+b[i+w-1]+2*b[i+w]+b[i+w+1];
+    m[i]=Math.sqrt(gx*gx+gy*gy)}
+  S.mag=m;buildLines();
+}
+function buildLines(){
+  if(!S.mag)return;
+  const w=S.w,h=S.h,m=S.mag,t=S.thr*2.2;
+  let on=new Uint8Array(w*h);
+  for(let i=0;i<on.length;i++)on[i]=m[i]>t?1:0;
+  for(let n=1;n<S.thk;n++){const nx=on.slice();
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;
+      if(on[i-1]||on[i+1]||on[i-w]||on[i+w])nx[i]=1}
+    on=nx}
+  const c=hex(S.lcol),o=document.createElement('canvas');o.width=w;o.height=h;
+  const oc=o.getContext('2d'),id=oc.createImageData(w,h),p=id.data;
+  for(let i=0,j=0;i<on.length;i++,j+=4)if(on[i]){p[j]=c[0];p[j+1]=c[1];p[j+2]=c[2];p[j+3]=255}
+  oc.putImageData(id,0,0);S.edges=o;render();
+}
+function hex(s){return[1,3,5].map(i=>parseInt(s.substr(i,2),16))}
+
+/* ---------- drawing the image canvas ---------- */
+function render(){
+  if(!S.img)return;
+  ctx.clearRect(0,0,S.w,S.h);ctx.fillStyle='#000';
+  if(S.mode==='photo'||S.mode==='both'){
+    ctx.globalAlpha=S.mode==='both'?.55:1;ctx.drawImage(S.img,0,0);ctx.globalAlpha=1}
+  if((S.mode==='lines'||S.mode==='both')&&S.edges)ctx.drawImage(S.edges,0,0);
+  if(S.igrid>0){
+    ctx.strokeStyle='rgba(255,60,60,.85)';ctx.lineWidth=Math.max(1,S.w/900);ctx.beginPath();
+    const n=S.igrid,cols=n,cell=S.w/cols,rows=Math.ceil(S.h/cell);
+    for(let i=0;i<=cols;i++){ctx.moveTo(i*cell,0);ctx.lineTo(i*cell,S.h)}
+    for(let j=0;j<=rows;j++){ctx.moveTo(0,j*cell);ctx.lineTo(S.w,j*cell)}
+    ctx.stroke();
+  }
+  cv.style.filter=`brightness(${S.bri}%) contrast(${S.con}%)`;
+  cv.style.opacity=S.opa/100;
+}
+
+/* ---------- geometry ---------- */
+function quad(){
+  const cx=stage.clientWidth/2+S.tx,cy=stage.clientHeight/2+S.ty,
+        s=S.baseFit*S.scale,a=S.rot*Math.PI/180,co=Math.cos(a),si=Math.sin(a);
+  return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v],i)=>{
+    let x=u*S.w/2*(S.flip?-1:1)*s,y=v*S.h/2*s;
+    return{x:cx+x*co-y*si+S.k[i].x,y:cy+x*si+y*co+S.k[i].y}});
+}
+function solve(A,b){ // gaussian elimination
+  const n=b.length;for(let i=0;i<n;i++)A[i].push(b[i]);
+  for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;
+    [A[i],A[p]]=[A[p],A[i]];
+    for(let r=0;r<n;r++){if(r===i)continue;const f=A[r][i]/A[i][i];for(let c=i;c<=n;c++)A[r][c]-=f*A[i][c]}}
+  return A.map((r,i)=>r[n]/r[i]);
+}
+function apply(){
+  if(!S.img)return;
+  const q=quad(),src=[[0,0],[S.w,0],[S.w,S.h],[0,S.h]],A=[],b=[];
+  for(let i=0;i<4;i++){const[x,y]=src[i],{x:X,y:Y}=q[i];
+    A.push([x,y,1,0,0,0,-x*X,-y*X]);b.push(X);
+    A.push([0,0,0,x,y,1,-x*Y,-y*Y]);b.push(Y)}
+  const[a,bb,c,d,e,f,g,h]=solve(A,b);
+  cv.style.transform=`matrix3d(${a},${d},0,${g},${bb},${e},0,${h},0,0,1,0,${c},${f},0,1)`;
+  handles.forEach((el,i)=>{el.style.left=q[i].x+'px';el.style.top=q[i].y+'px';el.style.display=S.kst?'block':'none'});
+}
+function resetView(){
+  S.tx=0;S.scale=1;S.rot=0;S.flip=false;S.k.forEach(k=>{k.x=0;k.y=0});
+  const ph=panel.style.display==='none'?0:panel.offsetHeight+16;
+  S.baseFit=Math.min(stage.clientWidth/S.w,(stage.clientHeight-ph)/S.h)*.92;S.ty=-ph/2;
+  sync();apply();
+}
+addEventListener('resize',()=>{drawSG();apply()});
+
+/* ---------- screen grid ---------- */
+function drawSG(){
+  const W=stage.clientWidth,H=stage.clientHeight;sgrid.width=W;sgrid.height=H;
+  const g=sgrid.getContext('2d');g.clearRect(0,0,W,H);
+  if(S.sg<=0){sgrid.style.display='none';return}
+  sgrid.style.display='block';g.strokeStyle='rgba(120,200,255,.7)';g.lineWidth=1;g.beginPath();
+  const cell=W/S.sg;
+  for(let x=0;x<=W+1;x+=cell){g.moveTo(Math.round(x)+.5,0);g.lineTo(Math.round(x)+.5,H)}
+  for(let y=0;y<=H+1;y+=cell){g.moveTo(0,Math.round(y)+.5);g.lineTo(W,Math.round(y)+.5)}
+  g.stroke();
+}
+
+/* ---------- gestures ---------- */
+const ptrs=new Map();let last=null;
+function pinfo(){const p=[...ptrs.values()];if(p.length<2)return null;
+  return{d:Math.hypot(p[1].x-p[0].x,p[1].y-p[0].y),a:Math.atan2(p[1].y-p[0].y,p[1].x-p[0].x),mx:(p[0].x+p[1].x)/2,my:(p[0].y+p[1].y)/2}}
+stage.addEventListener('pointerdown',e=>{
+  if(e.target.classList.contains('handle')||S.lock||!S.img)return;
+  stage.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});last=pinfo();
+});
+stage.addEventListener('pointermove',e=>{
+  if(drag||!ptrs.has(e.pointerId))return;
+  const p=ptrs.get(e.pointerId),dx=e.clientX-p.x,dy=e.clientY-p.y;
+  p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===1){S.tx+=dx;S.ty+=dy}
+  else if(ptrs.size>=2){
+    const n=pinfo();
+    if(last){S.scale=clamp(S.scale*n.d/last.d,.05,4);
+      let r=S.rot+(n.a-last.a)*180/Math.PI;while(r>180)r-=360;while(r<-180)r+=360;S.rot=r;
+      S.tx+=n.mx-last.mx;S.ty+=n.my-last.my}
+    last=n;
+  }
+  sync();apply();
+});
+function up(e){ptrs.delete(e.pointerId);last=pinfo()}
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('wheel',e=>{
+  if(S.lock||!S.img)return;e.preventDefault();
+  S.scale=clamp(S.scale*Math.exp(-e.deltaY*.0015),.05,4);sync();apply();
+},{passive:false});
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+
+/* corner handles */
+let drag=null;
+handles.forEach(h=>{
+  h.addEventListener('pointerdown',e=>{e.stopPropagation();h.setPointerCapture(e.pointerId);drag={i:+h.dataset.i,x:e.clientX,y:e.clientY}});
+  h.addEventListener('pointermove',e=>{
+    if(!drag)return;const k=S.k[drag.i];k.x+=e.clientX-drag.x;k.y+=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;apply()});
+  const end=()=>{drag=null};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',end);
+});
+
+/* ---------- controls ---------- */
+function out(id,v){const o=$('#'+id).parentNode.querySelector('output');if(o)o.textContent=v}
+function sync(){
+  $('#scale').value=Math.round(S.scale*100);out('scale',Math.round(S.scale*100)+'%');
+  $('#rot').value=Math.round(S.rot);out('rot',Math.round(S.rot)+'°');
+}
+function bind(id,key,fmt,after){
+  const el=$('#'+id);
+  const f=()=>{S[key]=+el.value;out(id,fmt?fmt(S[key]):S[key]);after()};
+  el.addEventListener('input',f);out(id,fmt?fmt(+el.value):el.value);
+}
+bind('bri','bri',v=>v+'%',render);bind('con','con',v=>v+'%',render);bind('opa','opa',v=>v+'%',render);
+bind('igrid','igrid',v=>v?v+' cols':'off',render);
+bind('sg','sg',v=>v?v+' cols':'off',drawSG);
+let dt;const deb=()=>{clearTimeout(dt);dt=setTimeout(buildLines,120)};
+bind('thr','thr',null,deb);bind('thk','thk',null,deb);
+$('#scale').addEventListener('input',e=>{S.scale=+e.target.value/100;out('scale',e.target.value+'%');apply()});
+$('#rot').addEventListener('input',e=>{S.rot=+e.target.value;out('rot',e.target.value+'°');apply()});
+$('#lcol').onchange=e=>{S.lcol=e.target.value;buildLines()};
+document.querySelectorAll('#modes .btn').forEach(b=>b.onclick=()=>{
+  S.mode=b.dataset.m;document.querySelectorAll('#modes .btn').forEach(x=>x.classList.toggle('on',x===b));render()});
+$('#flip').onclick=()=>{S.flip=!S.flip;apply()};
+$('#lock').onclick=e=>{S.lock=!S.lock;e.target.classList.toggle('on',S.lock);e.target.textContent=S.lock?'Locked':'Lock';say(S.lock?'Image locked in place':'Unlocked')};
+$('#keyst').onclick=e=>{S.kst=!S.kst;e.target.classList.toggle('on',S.kst);apply();if(S.kst)say('Drag the red corners to match your canvas corners')};
+$('#fit').onclick=resetView;
+$('#hide').onclick=()=>{panel.style.display='none';tab.style.display='block';say('Controls hidden — tap Controls (top right) to bring them back')};
+tab.onclick=()=>{panel.style.display='block';tab.style.display='none'};
+$('#fs').onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  catch(e){say('Fullscreen is blocked here — use your browser\'s fullscreen (F11)')}
+};
+addEventListener('keydown',e=>{
+  if(e.key==='h'||e.key==='H'){panel.style.display==='none'?tab.onclick():$('#hide').onclick()}
+});
+
+/* keep the screen awake while tracing */
+async function wake(){try{if(navigator.wakeLock)await navigator.wakeLock.request('screen')}catch(e){}}
+wake();document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake()});
+
+/* ---------- camera ---------- */
+let stream=null;
+async function startCam(){
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    $('#cam').srcObject=stream;$('#cam').play().catch(()=>{});say('Camera on — point it down at your canvas');
+  }catch(e){
+    alert2('The camera is blocked in this view. Open this page from your own web address (https) and allow camera access. The tracing tools still work without it.');
+  }
+}
+function alert2(t){hint.textContent=t;hint.style.display='block';hint.style.whiteSpace='normal';hint.style.maxWidth='90vw';hint.style.textAlign='center';clearTimeout(say.t);say.t=setTimeout(()=>hint.style.display='none',7000)}
+$('#camb').onclick=$('#camb2').onclick=startCam;
+drawSG();
+})();
+</script>
+</body>
+</html>
