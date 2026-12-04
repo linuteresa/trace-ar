@@ -54,6 +54,7 @@ select{background:#222630;color:var(--ink);border:1px solid var(--line);border-r
   <div class="row">
     <button class="btn" id="pick2">New photo</button>
     <button class="btn" id="camb2">Camera</button>
+    <button class="btn" id="camsw">Switch camera</button>
     <div class="seg" id="modes">
       <button class="btn" data-m="photo">Photo</button>
       <button class="btn" data-m="lines">Lines</button>
@@ -293,19 +294,25 @@ async function wake(){try{if(navigator.wakeLock)await navigator.wakeLock.request
 wake();document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake()});
 
 /* ---------- camera ---------- */
-let stream=null;
+let stream=null,facing='environment';
+function msg(t,ms){hint.textContent=t;hint.style.display='block';hint.style.whiteSpace='normal';hint.style.maxWidth='92vw';hint.style.textAlign='center';clearTimeout(say.t);if(ms)say.t=setTimeout(()=>hint.style.display='none',ms)}
 async function startCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    msg('This page can\'t reach a camera. Open it in Safari or Chrome from its https address (not inside another app or the Claude artifact view).',9000);return}
   try{
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');
     if(stream)stream.getTracks().forEach(t=>t.stop());
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-    $('#cam').srcObject=stream;$('#cam').play().catch(()=>{});say('Camera on — point it down at your canvas');
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const v=$('#cam');v.srcObject=stream;await v.play().catch(()=>{});
+    $('#empty').querySelector('#camb').style.display='none';
+    msg('Camera on — point it down at your canvas, then add a photo',4000);
   }catch(e){
-    alert2('The camera is blocked in this view. Open this page from your own web address (https) and allow camera access. The tracing tools still work without it.');
+    if(e&&e.name==='NotAllowedError')msg('Camera permission was denied. On iPhone/iPad: Settings > Safari > Camera > Allow (or tap the aA icon in the address bar > Website Settings > Camera > Allow), then reload.',12000);
+    else if(e&&e.name==='NotFoundError')msg('No camera found on this device.',8000);
+    else msg('Camera could not start ('+(e&&e.name||'error')+'). Close other apps using the camera and try again.',9000);
   }
 }
-function alert2(t){hint.textContent=t;hint.style.display='block';hint.style.whiteSpace='normal';hint.style.maxWidth='90vw';hint.style.textAlign='center';clearTimeout(say.t);say.t=setTimeout(()=>hint.style.display='none',7000)}
-$('#camb').onclick=$('#camb2').onclick=startCam;
+function swapCam(){facing=facing==='environment'?'user':'environment';startCam()}
+$('#camb').onclick=$('#camb2').onclick=startCam;$('#camsw').onclick=swapCam;
 drawSG();
 })();
 </script>
